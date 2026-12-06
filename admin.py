@@ -13,20 +13,23 @@ DATABASE_URL = os.environ.get("DATABASE_URL", "")
 STYLE = """
 <style>
 *{box-sizing:border-box}
-body{margin:0;font-family:Arial;background:#f1f5f9;color:#1e293b}
+body{margin:0;font-family:Arial,sans-serif;background:#f1f5f9;color:#1e293b}
 header{background:#075e45;color:white;padding:18px}
-header a{color:white;float:right;margin-left:15px}
+header a{color:white;float:right;margin-left:15px;text-decoration:none}
 main{max-width:1100px;margin:22px auto;padding:14px}
-.card{background:white;padding:18px;border-radius:12px;margin-bottom:16px}
+.card{background:white;padding:18px;border-radius:12px;margin-bottom:16px;box-shadow:0 2px 8px #0001}
 h2,h3{color:#075e45}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
 .stat{font-size:28px;font-weight:bold}
-input,textarea{width:100%;padding:11px;margin:6px 0 12px;border:1px solid #cbd5e1;border-radius:8px}
+input,textarea,select{width:100%;padding:11px;margin:6px 0 12px;border:1px solid #cbd5e1;border-radius:8px;background:white}
+label{font-weight:bold}
 .btn{display:inline-block;background:#075e45;color:white;padding:10px 14px;border:0;border-radius:8px;text-decoration:none;cursor:pointer;margin:4px}
 .danger{background:#b91c1c}
 table{width:100%;border-collapse:collapse}
-td,th{text-align:left;padding:10px;border-bottom:1px solid #ddd}
-.small{color:#64748b}
+td,th{text-align:left;padding:10px;border-bottom:1px solid #ddd;vertical-align:top}
+.small{color:#64748b;font-size:13px}
+.flash{background:#dcfce7;padding:12px;border-radius:8px;margin-bottom:12px}
+@media(max-width:600px){table{font-size:12px}td,th{padding:6px}}
 </style>
 """
 
@@ -41,11 +44,14 @@ LAYOUT = """
 <body>
 <header>
 <a href="{{url_for('logout')}}">Logout</a>
+<a href="{{url_for('dashboard')}}">Dashboard</a>
 <strong>BARYA MEDICAL ACADEMY</strong>
 </header>
 <main>
 {% with messages=get_flashed_messages() %}
-{% for m in messages %}<div class="card">{{m}}</div>{% endfor %}
+{% for m in messages %}
+<div class="flash">{{m}}</div>
+{% endfor %}
 {% endwith %}
 {{body|safe}}
 </main>
@@ -217,7 +223,7 @@ def dashboard():
         </section>
 
         <section class="card">
-        <h3>Management</h3>
+        <h3>Management Sections</h3>
         <a class="btn" href="{{url_for('books')}}">Books</a>
         <a class="btn" href="{{url_for('students')}}">Students</a>
         <a class="btn" href="{{url_for('mcqs')}}">MCQs</a>
@@ -251,9 +257,9 @@ def books():
                         VALUES (%s,%s,%s,%s)""",
                         (
                             title,
-                            request.form.get("author", ""),
-                            request.form.get("edition", ""),
-                            request.form.get("description", "")
+                            request.form.get("author", "").strip(),
+                            request.form.get("edition", "").strip(),
+                            request.form.get("description", "").strip()
                         )
                     )
             flash("Book added successfully.")
@@ -297,7 +303,7 @@ def books():
     <td>
     <a class="btn" href="{{url_for('chapters',book_id=b.id)}}">Chapters</a>
     <form method="post" action="{{url_for('delete_book',book_id=b.id)}}" style="display:inline">
-    <button class="btn danger">Delete</button>
+    <button class="btn danger" onclick="return confirm('Delete this book?')">Delete</button>
     </form>
     </td>
     </tr>
@@ -323,18 +329,24 @@ def chapters(book_id):
                 return "Book not found", 404
 
             if request.method == "POST":
-                cur.execute(
-                    "INSERT INTO chapters(book_id,title,chapter_order) VALUES(%s,%s,%s)",
-                    (
-                        book_id,
-                        request.form.get("title", "").strip(),
-                        request.form.get("chapter_order") or 0
+                title = request.form.get("title", "").strip()
+                if title:
+                    cur.execute(
+                        """INSERT INTO chapters
+                        (book_id,title,chapter_order)
+                        VALUES (%s,%s,%s)""",
+                        (
+                            book_id,
+                            title,
+                            request.form.get("chapter_order") or 0
+                        )
                     )
-                )
+                    flash("Chapter added successfully.")
                 return redirect(url_for("chapters", book_id=book_id))
 
             cur.execute(
-                "SELECT * FROM chapters WHERE book_id=%s ORDER BY chapter_order,id",
+                """SELECT * FROM chapters
+                WHERE book_id=%s ORDER BY chapter_order,id""",
                 (book_id,)
             )
             rows = cur.fetchall()
@@ -343,14 +355,16 @@ def chapters(book_id):
     <section class="card">
     <h2>Chapters: {{book.title}}</h2>
     <form method="post">
-    <label>Chapter Title</label>
+    <label>Chapter Title *</label>
     <input name="title" required>
     <label>Order</label>
     <input type="number" name="chapter_order" value="0">
     <button class="btn">Add Chapter</button>
     </form>
     </section>
+
     <section class="card">
+    <h3>Chapter List</h3>
     {% for c in rows %}
     <p>{{c.chapter_order}}. {{c.title}}</p>
     {% else %}
@@ -368,32 +382,187 @@ def delete_book(book_id):
     with db() as conn:
         with conn.cursor() as cur:
             cur.execute("DELETE FROM books WHERE id=%s", (book_id,))
+    flash("Book deleted.")
     return redirect(url_for("books"))
+
+@app.route("/mcqs", methods=["GET", "POST"])
+@login_required
+def mcqs():
+    init_db()
+
+    if request.method == "POST":
+        question = request.form.get("question", "").strip()
+        options = [
+            request.form.get("option_a", "").strip(),
+            request.form.get("option_b", "").strip(),
+            request.form.get("option_c", "").strip(),
+            request.form.get("option_d", "").strip()
+        ]
+        correct = request.form.get("correct_answer", "").upper()
+        book_id = request.form.get("book_id") or None
+        chapter_id = request.form.get("chapter_id") or None
+        explanation = request.form.get("explanation", "").strip()
+
+        if not question or not all(options):
+            flash("Question and all four options are required.")
+            return redirect(url_for("mcqs"))
+
+        if correct not in ["A", "B", "C", "D"]:
+            flash("Select the correct answer.")
+            return redirect(url_for("mcqs"))
+
+        with db() as conn:
+            with conn.cursor() as cur:
+                cur.execute("""
+                    INSERT INTO mcqs
+                    (book_id, chapter_id, question,
+                     option_a, option_b, option_c, option_d,
+                     correct_answer, explanation)
+                    VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                """, (
+                    book_id, chapter_id, question,
+                    options[0], options[1], options[2], options[3],
+                    correct, explanation
+                ))
+
+        flash("MCQ added successfully.")
+        return redirect(url_for("mcqs"))
+
+    with db() as conn:
+        with conn.cursor() as cur:
+            cur.execute("SELECT * FROM books ORDER BY title")
+            books_list = cur.fetchall()
+
+            cur.execute("""
+                SELECT c.*, b.title AS book_title
+                FROM chapters c
+                JOIN books b ON b.id=c.book_id
+                ORDER BY b.title,c.chapter_order,c.id
+            """)
+            chapters_list = cur.fetchall()
+
+            cur.execute("""
+                SELECT m.*, b.title AS book_title,
+                       c.title AS chapter_title
+                FROM mcqs m
+                LEFT JOIN books b ON b.id=m.book_id
+                LEFT JOIN chapters c ON c.id=m.chapter_id
+                ORDER BY m.id DESC
+            """)
+            rows = cur.fetchall()
+
+    body = """
+    <section class="card">
+    <h2>MCQ Bank Management</h2>
+    <form method="post">
+
+    <label>Select Book</label>
+    <select name="book_id">
+    <option value="">Select Book</option>
+    {% for b in books_list %}
+    <option value="{{b.id}}">{{b.title}}</option>
+    {% endfor %}
+    </select>
+
+    <label>Select Chapter</label>
+    <select name="chapter_id">
+    <option value="">Select Chapter</option>
+    {% for c in chapters_list %}
+    <option value="{{c.id}}">{{c.book_title}} - {{c.title}}</option>
+    {% endfor %}
+    </select>
+
+    <label>Question *</label>
+    <textarea name="question" rows="4" required></textarea>
+
+    <label>Option A *</label>
+    <input name="option_a" required>
+
+    <label>Option B *</label>
+    <input name="option_b" required>
+
+    <label>Option C *</label>
+    <input name="option_c" required>
+
+    <label>Option D *</label>
+    <input name="option_d" required>
+
+    <label>Correct Answer *</label>
+    <select name="correct_answer" required>
+    <option value="">Select Answer</option>
+    <option value="A">Option A</option>
+    <option value="B">Option B</option>
+    <option value="C">Option C</option>
+    <option value="D">Option D</option>
+    </select>
+
+    <label>Explanation</label>
+    <textarea name="explanation" rows="4"></textarea>
+
+    <button class="btn" type="submit">Add MCQ</button>
+    </form>
+    </section>
+
+    <section class="card">
+    <h2>All MCQs ({{rows|length}})</h2>
+    {% for m in rows %}
+    <div class="card">
+    <p><strong>Book:</strong> {{m.book_title or 'Not selected'}}</p>
+    <p><strong>Chapter:</strong> {{m.chapter_title or 'Not selected'}}</p>
+    <h3>{{m.question}}</h3>
+    <p>A. {{m.option_a}}</p>
+    <p>B. {{m.option_b}}</p>
+    <p>C. {{m.option_c}}</p>
+    <p>D. {{m.option_d}}</p>
+    <p><strong>Correct Answer:</strong> {{m.correct_answer}}</p>
+    <p><strong>Explanation:</strong> {{m.explanation}}</p>
+
+    <form method="post" action="{{url_for('delete_mcq',mcq_id=m.id)}}">
+    <button class="btn danger" onclick="return confirm('Delete this MCQ?')">Delete MCQ</button>
+    </form>
+    </div>
+    {% else %}
+    <p>No MCQs added yet.</p>
+    {% endfor %}
+    </section>
+    """
+
+    return page(
+        body,
+        books_list=books_list,
+        chapters_list=chapters_list,
+        rows=rows
+    )
+
+@app.route("/mcqs/<int:mcq_id>/delete", methods=["POST"])
+@login_required
+def delete_mcq(mcq_id):
+    init_db()
+    with db() as conn:
+        with conn.cursor() as cur:
+            cur.execute("DELETE FROM mcqs WHERE id=%s", (mcq_id,))
+    flash("MCQ deleted successfully.")
+    return redirect(url_for("mcqs"))
 
 @app.route("/students")
 @login_required
 def students():
-    return page("<section class='card'><h2>Students</h2><p>Student module is next.</p></section>")
-
-@app.route("/mcqs")
-@login_required
-def mcqs():
-    return page("<section class='card'><h2>MCQ Bank</h2><p>MCQ module is next.</p></section>")
+    return page("<section class='card'><h2>Students Management</h2><p>Student management will be implemented next.</p></section>")
 
 @app.route("/quizzes")
 @login_required
 def quizzes():
-    return page("<section class='card'><h2>Quizzes</h2><p>Quiz module is next.</p></section>")
+    return page("<section class='card'><h2>Quiz Management</h2><p>Quiz management will be implemented next.</p></section>")
 
 @app.route("/results")
 @login_required
 def results():
-    return page("<section class='card'><h2>Results</h2><p>Results module is next.</p></section>")
+    return page("<section class='card'><h2>Results & Ranking</h2><p>Results management will be implemented next.</p></section>")
 
 @app.route("/payments")
 @login_required
 def payments():
-    return page("<section class='card'><h2>Payments</h2><p>Payments module is next.</p></section>")
+    return page("<section class='card'><h2>Payments & Subscriptions</h2><p>Payments management will be implemented next.</p></section>")
 
 @app.route("/logout")
 def logout():
