@@ -441,10 +441,28 @@ def results():
     with db() as conn, conn.cursor() as cur:
         cur.execute("""SELECT r.*,s.name AS student_name,q.title AS quiz_title FROM results r
         LEFT JOIN students s ON s.id=r.student_id LEFT JOIN quizzes q ON q.id=r.quiz_id ORDER BY r.created_at DESC LIMIT 500"""); rows=cur.fetchall()
-    body="""<section class=card><h2>Results</h2><div class=wrap><table><tr><th>Student</th><th>Quiz</th><th>Score</th><th>Total</th><th>%</th><th>Passed</th><th>Date</th></tr>
-    {% for r in rows %}<tr><td>{{r.student_name or '—'}}</td><td>{{r.quiz_title or '—'}}</td><td>{{r.score}}</td><td>{{r.total}}</td><td>{{r.percentage}}</td><td>{{'Yes' if r.passed else 'No'}}</td><td>{{r.created_at}}</td></tr>
-    {% else %}<tr><td colspan=7>No results yet.</td></tr>{% endfor %}</table></div></section>"""
+    body="""<section class=card><h2>Results</h2><div class=wrap><table><tr><th>Student</th><th>Quiz</th><th>Score</th><th>Total</th><th>%</th><th>Passed</th><th>Date</th><th>Details</th></tr>
+    {% for r in rows %}<tr><td>{{r.student_name or '—'}}</td><td>{{r.quiz_title or '—'}}</td><td>{{r.score}}</td><td>{{r.total}}</td><td>{{r.percentage}}</td><td>{{'Yes' if r.passed else 'No'}}</td><td>{{r.created_at}}</td><td><a class=btn href='{{url_for("result_detail",result_id=r.id)}}'>View</a></td></tr>
+    {% else %}<tr><td colspan=8>No results yet.</td></tr>{% endfor %}</table></div></section>"""
     return page(body,rows=rows)
+
+@app.route("/results/<int:result_id>")
+@login_required
+def result_detail(result_id):
+    init_db()
+    with db() as conn, conn.cursor() as cur:
+        cur.execute("""SELECT r.*,s.name AS student_name,s.telegram_id,q.title AS quiz_title FROM results r
+            LEFT JOIN students s ON s.id=r.student_id LEFT JOIN quizzes q ON q.id=r.quiz_id WHERE r.id=%s""", (result_id,))
+        result=cur.fetchone()
+        if not result: return "Result not found",404
+        cur.execute("SELECT * FROM result_answers WHERE result_id=%s ORDER BY id", (result_id,))
+        answers=cur.fetchall()
+    body="""<section class=card><h2>Exam Result Details</h2><p><b>Student:</b> {{result.student_name}} ({{result.telegram_id}})</p>
+    <p><b>Quiz:</b> {{result.quiz_title}}</p><p><b>Score:</b> {{result.score}} / {{result.total}} · {{result.percentage}}%</p>
+    <p><b>Status:</b> {{'Passed' if result.passed else 'Not passed'}}</p><a class=btn href='{{url_for("results")}}'>Back to Results</a></section>
+    <section class=card><h3>Question-by-question review</h3><div class=wrap><table><tr><th>#</th><th>Question</th><th>Student answer</th><th>Correct answer</th><th>Status</th></tr>
+    {% for a in answers %}<tr><td>{{loop.index}}</td><td>{{a.question_text}}</td><td>{{a.selected_answer or 'Unanswered'}}</td><td>{{a.correct_answer}}</td><td class='{{"correct" if a.is_correct else ""}}'>{{'Correct' if a.is_correct else 'Incorrect / unanswered'}}</td></tr>{% else %}<tr><td colspan=5>No answer details available.</td></tr>{% endfor %}</table></div></section>"""
+    return page(body,result=result,answers=answers)
 
 @app.route("/payments")
 @login_required
